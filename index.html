@@ -1,0 +1,2067 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Capacity Planner</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f0f2f7;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    header {
+      background: #1a1a2e;
+      color: #fff;
+      padding: 0 24px;
+      height: 50px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .header-title { font-size: 16px; font-weight: 700; letter-spacing: 0.02em; }
+    .header-sub   { font-size: 12px; color: rgba(255,255,255,0.35); flex: 1; }
+    .btn-header {
+      background: rgba(255,255,255,0.08);
+      color: rgba(255,255,255,0.75);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 8px;
+      padding: 6px 13px;
+      font-size: 12px; font-weight: 600;
+      cursor: pointer; white-space: nowrap;
+      transition: background 0.15s, color 0.15s;
+    }
+    .btn-header:hover { background: rgba(255,255,255,0.16); color: #fff; }
+
+    /* ── Warning banner ── */
+    .warn-banner {
+      background: #fef2f2; border-bottom: 1px solid #fecaca; color: #991b1b;
+      padding: 7px 24px; font-size: 12px; font-weight: 600;
+      display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+    }
+    .warn-banner.hidden { display: none; }
+
+    /* ── Main ── */
+    .main { display: flex; flex: 1; overflow: hidden; }
+
+    /* ── LHS ── */
+    .lhs {
+      width: 220px; flex-shrink: 0; position: relative;
+      background: #fff; border-right: 1px solid #e5e7eb;
+      display: flex; flex-direction: column;
+      padding: 14px 13px; gap: 0; overflow: hidden;
+    }
+    .lhs-resizer {
+      position: absolute; top: 0; right: -3px;
+      width: 6px; height: 100%; cursor: col-resize; z-index: 20;
+      border-radius: 3px; transition: background 0.15s;
+    }
+    .lhs-resizer:hover, .lhs-resizer.resizing { background: rgba(99,102,241,0.3); }
+    .lhs-title {
+      font-size: 10px; font-weight: 800; color: #9ca3af;
+      text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px; flex-shrink: 0;
+    }
+    .resources-scroll {
+      flex: 1; overflow-y: auto; display: flex; flex-direction: column;
+    }
+    .resources-scroll::-webkit-scrollbar { width: 3px; }
+    .resources-scroll::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 3px; }
+
+    .res-section-hdr {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+      padding: 6px 2px 7px; cursor: pointer; user-select: none;
+    }
+    .res-section-hdr.eng { color: #6366f1; }
+    .res-section-hdr.qa  { color: #10b981; }
+    .res-section-hdr .hdr-icon { font-size: 13px; }
+    .res-section-hdr .hdr-toggle { margin-left: auto; font-size: 9px; opacity: 0.6; transition: transform 0.2s; }
+    .res-section-body {
+      max-height: 2000px;
+      transition: max-height 0.25s ease-in-out;
+    }
+    .res-section-body.collapsed { max-height: 0; overflow: hidden; }
+
+    .add-row { display: flex; gap: 6px; margin-bottom: 8px; }
+    .add-row input {
+      flex: 1; min-width: 0; border: 1.5px solid #e5e7eb; border-radius: 8px;
+      padding: 6px 9px; font-size: 12px; outline: none; color: #111827;
+      transition: border-color 0.15s;
+    }
+    .add-row input::placeholder { color: #d1d5db; }
+    .add-row input.eng:focus { border-color: #6366f1; }
+    .add-row input.qa:focus  { border-color: #10b981; }
+    .add-row input.input-error { border-color: #ef4444 !important; animation: input-shake 0.3s ease; }
+    @keyframes input-shake {
+      0%,100% { transform: translateX(0); }
+      20%,60% { transform: translateX(-4px); }
+      40%,80% { transform: translateX(4px); }
+    }
+
+    .btn-add-res {
+      width: 30px; height: 30px; flex-shrink: 0;
+      color: #fff; border: none; border-radius: 8px; font-size: 19px;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      transition: filter 0.15s;
+    }
+    .btn-add-res:hover { filter: brightness(0.88); }
+    .btn-add-res.eng { background: #6366f1; }
+    .btn-add-res.qa  { background: #10b981; }
+
+    .resource-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 4px; }
+    .res-section-divider { height: 1px; background: #e5e7eb; margin: 10px 0 12px; flex-shrink: 0; }
+
+    /* ── Resource card (active) ── */
+    .resource-card {
+      border-radius: 8px; padding: 8px 10px;
+      font-size: 12px; font-weight: 600;
+      cursor: grab; user-select: none;
+      display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
+      border: 1.5px solid transparent;
+      transition: transform 0.1s, box-shadow 0.1s, opacity 0.15s;
+    }
+    .resource-card:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(0,0,0,0.08); }
+    .resource-card:active { cursor: grabbing; }
+    .resource-card.dragging { opacity: 0.25; transform: scale(0.96); }
+
+    /* ── Resource card (full / 100%) ── */
+    .resource-card.rc-full { cursor: default; opacity: 0.72; }
+    .resource-card.rc-full:hover { transform: none; box-shadow: none; }
+
+    /* Card inner layout */
+    .rc-main-row {
+      display: flex; align-items: center; gap: 7px; width: 100%;
+    }
+    .rc-dot  { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .rc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #111827; }
+    .rc-total {
+      font-size: 10px; font-weight: 700;
+      border-radius: 4px; padding: 2px 6px; flex-shrink: 0; color: #fff;
+      display: inline-flex; align-items: center; line-height: 1;
+    }
+    .rc-total.full { background: #16a34a !important; }
+    .btn-rm-res {
+      background: none; border: none; color: #d1d5db;
+      cursor: pointer; font-size: 12px; padding: 0;
+      flex-shrink: 0; transition: color 0.15s;
+      display: flex; align-items: center; justify-content: center;
+      width: 14px; height: 14px; line-height: 1;
+    }
+    .btn-rm-res:hover { color: #ef4444; }
+
+    /* Track labels row */
+    .rc-tracks-row {
+      display: flex; flex-wrap: wrap; gap: 3px;
+      padding-left: 14px; /* align under name, past the dot */
+      width: 100%;
+    }
+    .rc-track-tag {
+      font-size: 10px; font-weight: 600;
+      background: #ededf8; color: #5b5ea6;
+      border: 1px solid #d8d9f0;
+      border-radius: 4px; padding: 1px 5px;
+      white-space: nowrap;
+    }
+
+    /* ── RHS ── */
+    .rhs {
+      flex: 1; display: flex; flex-direction: column;
+      overflow-y: auto; overflow-x: hidden; padding: 14px 18px;
+    }
+    .rhs::-webkit-scrollbar { width: 5px; }
+    .rhs::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 5px; }
+
+    #tracks-area { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+
+    /* ── Track row ── */
+    /* Wrapper holds the delete button outside the clipped row */
+    .track-row-wrap {
+      position: relative; flex-shrink: 0;
+    }
+    .track-row {
+      display: flex; background: #fff; border-radius: 12px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.04);
+      overflow: hidden;
+      transition: box-shadow 0.15s;
+    }
+    .track-row-wrap:hover .track-row { box-shadow: 0 4px 14px rgba(0,0,0,0.09), 0 0 0 1px rgba(0,0,0,0.04); }
+
+    /* ── Track meta (left dark panel) ── */
+    .track-meta {
+      width: 200px; flex-shrink: 0;
+      background: #1a1a2e; padding: 12px 14px;
+      display: flex; flex-direction: column; justify-content: center; gap: 8px;
+    }
+    .track-meta-top { display: flex; align-items: flex-start; gap: 4px; }
+    .track-name-input {
+      flex: 1; min-width: 0; background: transparent; border: none;
+      color: #fff; font-weight: 700; font-size: 16px; outline: none;
+      resize: none; overflow: hidden; line-height: 1.35;
+      padding: 0; font-family: inherit; width: 100%;
+    }
+    .track-name-input::placeholder { color: rgba(255,255,255,0.25); }
+    .btn-del-track {
+      position: absolute; top: -8px; right: -8px;
+      width: 22px; height: 22px;
+      background: #fff; border: 1.5px solid #e5e7eb;
+      border-radius: 50%; color: #9ca3af;
+      cursor: pointer; font-size: 11px; font-weight: 700;
+      display: none; align-items: center; justify-content: center;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+      z-index: 10; line-height: 1;
+    }
+    .track-row-wrap:hover .btn-del-track { display: flex; }
+    .btn-del-track:hover { background: #fee2e2; border-color: #fca5a5; color: #ef4444; }
+
+    .track-cap-row { display: flex; align-items: center; gap: 10px; }
+    .cap-type-tag {
+      font-size: 10px; font-weight: 800; text-transform: uppercase;
+      letter-spacing: 0.07em; flex-shrink: 0; width: 26px;
+    }
+    .cap-type-tag.eng { color: #818cf8; }
+    .cap-type-tag.qa  { color: #34d399; }
+    .track-cap-label { font-size: 16px; font-weight: 700; }
+
+    /* ── Track lanes ── */
+    .track-lanes { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+    .lane-divider { height: 1px; background: #e5e7eb; flex-shrink: 0; }
+
+    /* ── Individual lane ── */
+    .track-lane {
+      display: flex; flex-direction: column;
+      min-height: 52px; transition: background 0.15s;
+    }
+    .track-lane.lane-empty { justify-content: center; padding: 10px 12px; }
+    .track-lane.drag-over   { background: #f5f3ff; }
+    .track-lane.drag-reject { background: #fff5f5; cursor: no-drop; }
+
+    .empty-hint {
+      font-size: 11px; color: #d1d5db; font-style: italic; pointer-events: none;
+    }
+
+    /* ── Lane resource rows ── */
+    .lane-res-row {
+      display: flex; align-items: center; gap: 8px;
+      padding: 7px 12px; cursor: pointer;
+      transition: background 0.12s;
+    }
+    .lane-res-row:hover { background: rgba(0,0,0,0.035); }
+    .lane-res-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .lane-res-name {
+      font-size: 12px; font-weight: 600; color: #374151;
+      flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .lane-res-bar-wrap {
+      width: 80px; height: 5px; border-radius: 3px;
+      background: #e5e7eb; flex-shrink: 0; overflow: hidden;
+    }
+    .lane-res-bar-fill { height: 100%; border-radius: 3px; }
+    .lane-res-pct {
+      font-size: 11px; font-weight: 700;
+      width: 34px; text-align: right; flex-shrink: 0;
+    }
+    .lane-res-rm {
+      background: none; border: none; color: #d1d5db;
+      cursor: pointer; font-size: 11px; padding: 0; flex-shrink: 0;
+      width: 16px; height: 16px; opacity: 0;
+      display: flex; align-items: center; justify-content: center;
+      transition: color 0.15s, opacity 0.15s;
+    }
+    .lane-res-row:hover .lane-res-rm { opacity: 1; }
+    .lane-res-rm:hover { color: #ef4444; }
+
+    /* ── Add track ── */
+    .btn-add-track-row {
+      width: 100%; padding: 10px;
+      background: transparent; border: 2px dashed #d1d5db; border-radius: 12px;
+      color: #9ca3af; font-size: 13px; font-weight: 600; cursor: pointer;
+      transition: all 0.15s; display: flex; align-items: center; justify-content: center;
+      gap: 6px; flex-shrink: 0;
+    }
+    .btn-add-track-row:hover { border-color: #6366f1; color: #6366f1; background: #f5f3ff; }
+    .group-controls {
+      display: none; gap: 6px; align-items: center; flex-shrink: 0; margin-bottom: 2px;
+    }
+    .btn-group-ctrl {
+      background: none; border: 1px solid #e5e7eb; border-radius: 7px;
+      padding: 4px 11px; font-size: 11px; font-weight: 600; color: #6b7280;
+      cursor: pointer; transition: all 0.15s; font-family: inherit;
+    }
+    .btn-group-ctrl:hover { border-color: #6366f1; color: #6366f1; background: #f5f3ff; }
+
+    .add-row-buttons { display: flex; gap: 8px; flex-shrink: 0; }
+    .add-row-buttons .btn-add-track-row { flex: 1; width: auto; }
+    .btn-add-group:hover { border-color: #8b5cf6; color: #8b5cf6; background: #f5f3ff; }
+
+    /* ── Group (parent track) ── */
+    .group-wrap { position: relative; flex-shrink: 0; }
+    .group-inner {
+      border: 1.5px solid #c7d2fe; border-radius: 14px;
+      background: #f5f7ff; overflow: visible;
+    }
+    .group-header {
+      background: #eef2ff; border-radius: 12px 12px 0 0;
+      border-bottom: 1.5px solid #c7d2fe;
+      padding: 9px 14px; display: flex; align-items: center; gap: 8px;
+    }
+    .group-toggle-btn {
+      background: none; border: none; color: #6366f1; font-size: 11px;
+      cursor: pointer; padding: 0; flex-shrink: 0;
+      width: 18px; height: 18px; display: flex; align-items: center; justify-content: center;
+      transition: color 0.15s; border-radius: 4px;
+    }
+    .group-toggle-btn:hover { color: #4f46e5; background: rgba(99,102,241,0.1); }
+    .group-name-input {
+      flex: 1; min-width: 0; background: transparent; border: none;
+      color: #3730a3; font-weight: 700; font-size: 14px; outline: none;
+      font-family: inherit;
+    }
+    .group-name-input::placeholder { color: rgba(99,102,241,0.35); }
+    .btn-del-group {
+      position: absolute; top: -8px; right: -8px;
+      width: 22px; height: 22px;
+      background: #fff; border: 1.5px solid #e5e7eb;
+      border-radius: 50%; color: #9ca3af;
+      cursor: pointer; font-size: 11px; font-weight: 700;
+      display: none; align-items: center; justify-content: center;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+      z-index: 10; line-height: 1;
+    }
+    .group-wrap:hover .btn-del-group { display: flex; }
+    .btn-del-group:hover { background: #fee2e2; border-color: #fca5a5; color: #ef4444; }
+    .group-children {
+      display: flex; flex-direction: column; gap: 8px;
+      padding: 10px; overflow: hidden;
+      max-height: 4000px;
+      transition: max-height 0.28s ease-in-out,
+                  padding-top 0.22s ease-in-out,
+                  padding-bottom 0.22s ease-in-out,
+                  background 0.15s;
+    }
+    .group-children.collapsed {
+      max-height: 0;
+      padding-top: 0;
+      padding-bottom: 0;
+    }
+    .group-children.track-drag-over { background: #ede9fe; }
+    /* Bold outline on the whole group card when dragging over it */
+    .group-inner.track-drag-over {
+      border-color: #6366f1; border-width: 2.5px;
+      box-shadow: 0 0 0 3px rgba(99,102,241,0.22);
+    }
+    .group-inner.track-drag-over .group-header {
+      background: #dde4ff; border-bottom-color: #6366f1;
+    }
+    /* Fix corner radius when collapsed — header becomes the only visible child */
+    .group-inner.group-collapsed .group-header {
+      border-radius: 12px; border-bottom: none;
+    }
+    .group-empty-hint {
+      font-size: 11px; color: #a5b4fc; font-style: italic;
+      text-align: center; padding: 8px 0; pointer-events: none;
+    }
+
+    /* ── Track drag grip ── */
+    .track-grip {
+      color: rgba(255,255,255,0.4); font-size: 17px; letter-spacing: -1px;
+      cursor: grab; flex-shrink: 0; user-select: none;
+      padding: 2px 5px 2px 2px; line-height: 1.2; border-radius: 4px;
+      transition: color 0.15s, background 0.15s;
+    }
+    .track-grip:hover { color: rgba(255,255,255,0.85); background: rgba(255,255,255,0.1); }
+    .track-grip:active { cursor: grabbing; }
+    .track-row-wrap.dragging-track { opacity: 0.3; }
+    .track-row-wrap.track-drop-target .track-row {
+      box-shadow: 0 0 0 2px #6366f1, 0 4px 14px rgba(99,102,241,0.2);
+    }
+
+    /* ── Standalone drop zone ── */
+    .standalone-drop-zone {
+      display: none; border: 2px dashed #d1d5db; border-radius: 12px;
+      padding: 11px; color: #9ca3af; font-size: 12px; font-weight: 600;
+      align-items: center; justify-content: center; gap: 6px;
+      flex-shrink: 0; transition: all 0.15s;
+    }
+    body.track-dragging .standalone-drop-zone { display: flex; }
+    .standalone-drop-zone.track-drag-over { border-color: #6366f1; color: #6366f1; background: #f5f3ff; }
+
+    /* ── Modal ── */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(10,10,20,0.5);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 100; backdrop-filter: blur(3px);
+    }
+    .modal-overlay.hidden { display: none; }
+    .modal {
+      background: #fff; border-radius: 18px; padding: 26px 24px 22px; width: 316px;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.2);
+    }
+    .modal-title { font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 4px; }
+    .modal-sub   { font-size: 12px; color: #6b7280; margin-bottom: 20px; }
+    .modal-input-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .modal-pct-input {
+      flex: 1; border: 2px solid #e5e7eb; border-radius: 10px;
+      padding: 13px; font-size: 28px; font-weight: 800;
+      text-align: center; outline: none; transition: border-color 0.15s, color 0.15s;
+    }
+    .modal-pct-sign { font-size: 28px; font-weight: 800; color: #d1d5db; }
+    .modal-warn { font-size: 11px; color: #ef4444; min-height: 16px; margin-bottom: 12px; }
+    .modal-actions { display: flex; gap: 10px; }
+    .btn-cancel-modal {
+      flex: 1; background: #f9fafb; color: #6b7280; border: none;
+      border-radius: 10px; padding: 11px; font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: background 0.15s;
+    }
+    .btn-cancel-modal:hover { background: #f3f4f6; }
+    .btn-confirm-modal {
+      flex: 1; color: #fff; border: none; border-radius: 10px;
+      padding: 11px; font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: filter 0.15s;
+    }
+    .btn-confirm-modal:hover { filter: brightness(0.9); }
+
+    /* ── Sprint header ── */
+    .sprint-header {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      padding: 18px 22px 14px; background: #fff;
+      border-bottom: 1px solid #e5e7eb; flex-shrink: 0; gap: 16px;
+    }
+    .sprint-name-wrap { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+    .sprint-name-input {
+      font-size: 22px; font-weight: 800; color: #111827;
+      border: none; outline: none; background: transparent;
+      padding: 0; width: 100%; font-family: inherit;
+      border-bottom: 2px solid transparent; transition: border-color 0.15s;
+    }
+    .sprint-name-input:hover  { border-bottom-color: #e5e7eb; }
+    .sprint-name-input:focus  { border-bottom-color: #6366f1; }
+    .sprint-name-input::placeholder { color: #d1d5db; }
+    .sprint-dates { display: flex; align-items: center; gap: 8px; }
+    .sprint-date-label { font-size: 11px; color: #9ca3af; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+    .sprint-date-input {
+      font-size: 12px; color: #374151; border: 1.5px solid #e5e7eb;
+      border-radius: 7px; padding: 4px 8px; outline: none; font-family: inherit;
+      background: #f9fafb; transition: border-color 0.15s;
+    }
+    .sprint-date-input:focus { border-color: #6366f1; background: #fff; }
+    .sprint-date-sep { font-size: 12px; color: #d1d5db; font-weight: 700; }
+
+    /* ── New Sprint modal ── */
+    .nsprint-modal {
+      background: #fff; border-radius: 18px; padding: 26px 24px 22px; width: 360px;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.22);
+    }
+    .nsprint-title { font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 4px; }
+    .nsprint-sub   { font-size: 12px; color: #6b7280; margin-bottom: 20px; }
+    .nsprint-name-row { margin-bottom: 18px; }
+    .nsprint-name-row label { font-size: 11px; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 6px; }
+    .nsprint-name-input {
+      width: 100%; border: 1.5px solid #e5e7eb; border-radius: 10px;
+      padding: 9px 12px; font-size: 14px; font-weight: 600;
+      outline: none; font-family: inherit; transition: border-color 0.15s;
+    }
+    .nsprint-name-input:focus { border-color: #6366f1; }
+    .nsprint-options { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
+    .nsprint-option {
+      border: 2px solid #e5e7eb; border-radius: 12px; padding: 13px 14px;
+      cursor: pointer; transition: border-color 0.15s, background 0.15s;
+      display: flex; align-items: center; gap: 12px; user-select: none;
+    }
+    .nsprint-option:hover { border-color: #a5b4fc; background: #f9fafb; }
+    .nsprint-option.selected { border-color: #6366f1; background: #eef2ff; }
+    .nsprint-radio {
+      width: 18px; height: 18px; border-radius: 50%; border: 2px solid #d1d5db;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .nsprint-option.selected .nsprint-radio,
+    .restore-option.selected .nsprint-radio { border-color: #6366f1; background: #6366f1; }
+    .nsprint-radio-dot {
+      width: 6px; height: 6px; border-radius: 50%; background: #fff;
+      opacity: 0; transition: opacity 0.15s;
+    }
+    .nsprint-option.selected .nsprint-radio-dot,
+    .restore-option.selected .nsprint-radio-dot { opacity: 1; }
+    .nsprint-option-body { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+    .nsprint-option-title { font-size: 13px; font-weight: 700; color: #111827; }
+    .nsprint-option-desc  { font-size: 11px; color: #6b7280; }
+    .nsprint-option-icon  { font-size: 20px; flex-shrink: 0; }
+    .nsprint-footer { display: flex; gap: 8px; }
+    .btn-nsprint-create {
+      flex: 1; background: #6366f1; color: #fff; border: none; border-radius: 10px;
+      padding: 11px; font-size: 14px; font-weight: 700; cursor: pointer;
+      transition: filter 0.15s, opacity 0.15s; opacity: 0.4; pointer-events: none;
+    }
+    .btn-nsprint-create.ready { opacity: 1; pointer-events: auto; }
+    .btn-nsprint-create.ready:hover { filter: brightness(0.9); }
+    .btn-nsprint-cancel {
+      background: #f9fafb; color: #6b7280; border: none; border-radius: 10px;
+      padding: 11px 18px; font-size: 14px; font-weight: 600; cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-nsprint-cancel:hover { background: #f3f4f6; }
+
+    /* ── Sprint close confirmation modal ── */
+    .close-confirm-modal {
+      background: #fff; border-radius: 18px; padding: 26px 24px 22px; width: 360px;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.22);
+    }
+    .close-confirm-title { font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 6px; }
+    .close-confirm-body  { font-size: 13px; color: #4b5563; line-height: 1.55; margin-bottom: 22px; }
+    .close-confirm-body strong { color: #111827; }
+    .close-confirm-actions { display: flex; gap: 8px; }
+    .btn-close-confirm-yes {
+      flex: 1; background: #6366f1; color: #fff; border: none; border-radius: 10px;
+      padding: 11px; font-size: 14px; font-weight: 700; cursor: pointer; transition: filter 0.15s;
+    }
+    .btn-close-confirm-yes:hover { filter: brightness(0.9); }
+    .btn-close-confirm-no {
+      flex: 1; background: #f9fafb; color: #6b7280; border: none; border-radius: 10px;
+      padding: 11px; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.15s;
+    }
+    .btn-close-confirm-no:hover { background: #f3f4f6; }
+
+    /* ── History drawer ── */
+    .history-drawer {
+      position: fixed; top: 50px; right: 0; bottom: 0; width: 340px;
+      background: #fff; border-left: 1px solid #e5e7eb;
+      display: flex; flex-direction: column;
+      transform: translateX(100%); transition: transform 0.25s ease;
+      z-index: 50; box-shadow: -8px 0 32px rgba(0,0,0,0.08);
+    }
+    .history-drawer.open { transform: translateX(0); }
+    .history-drawer-hdr {
+      padding: 16px 18px 14px; border-bottom: 1px solid #e5e7eb;
+      display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+    }
+    .history-drawer-title { font-size: 14px; font-weight: 700; color: #111827; }
+    .btn-close-history {
+      background: none; border: none; cursor: pointer;
+      font-size: 18px; color: #9ca3af; line-height: 1; padding: 2px 6px; border-radius: 6px;
+    }
+    .btn-close-history:hover { background: #f3f4f6; color: #374151; }
+    .history-list { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+    .history-empty { font-size: 13px; color: #9ca3af; text-align: center; padding: 40px 0; }
+    .history-card {
+      border: 1.5px solid #e5e7eb; border-radius: 12px; padding: 13px 14px;
+      cursor: pointer; transition: border-color 0.15s, background 0.15s;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .history-card:hover { border-color: #a5b4fc; background: #f5f7ff; }
+    .history-card-name  { font-size: 14px; font-weight: 700; color: #111827; }
+    .history-card-dates { font-size: 11px; color: #6b7280; }
+    .history-card-meta  { font-size: 11px; color: #9ca3af; display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+    .history-card-del {
+      background: none; border: none; cursor: pointer; font-size: 13px;
+      color: #d1d5db; padding: 2px 5px; border-radius: 5px; transition: color 0.15s, background 0.15s;
+    }
+    .history-card-del:hover { color: #ef4444; background: #fee2e2; }
+
+    /* ── Archive view overlay ── */
+    .archive-overlay {
+      position: fixed; inset: 0; background: rgba(10,10,20,0.55);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 200; backdrop-filter: blur(3px);
+    }
+    .archive-overlay.hidden { display: none; }
+    .archive-view {
+      background: #fff; border-radius: 18px;
+      width: min(92vw, 820px); max-height: 85vh;
+      display: flex; flex-direction: column;
+      box-shadow: 0 40px 100px rgba(0,0,0,0.25); overflow: hidden;
+    }
+    .archive-view-hdr {
+      padding: 20px 24px 16px; border-bottom: 1px solid #e5e7eb;
+      display: flex; align-items: flex-start; justify-content: space-between; flex-shrink: 0;
+    }
+    .archive-view-title { font-size: 20px; font-weight: 800; color: #111827; }
+    .archive-view-dates { font-size: 12px; color: #6b7280; margin-top: 3px; }
+    .archive-view-archived { font-size: 11px; color: #9ca3af; margin-top: 2px; }
+    .archive-view-hdr-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .btn-close-archive, .btn-edit-archive {
+      background: none; border: none; cursor: pointer;
+      font-size: 13px; padding: 6px 12px; border-radius: 8px; font-weight: 600;
+      transition: background 0.15s, color 0.15s;
+    }
+    .btn-close-archive { font-size: 18px; color: #9ca3af; padding: 2px 8px; }
+    .btn-close-archive:hover { background: #f3f4f6; color: #374151; }
+    .btn-edit-archive { background: #eef2ff; color: #4338ca; border: 1.5px solid #c7d2fe; }
+    .btn-edit-archive:hover { background: #e0e7ff; }
+    .history-card-edit {
+      background: none; border: none; cursor: pointer; font-size: 13px;
+      color: #a5b4fc; padding: 2px 5px; border-radius: 5px; transition: color 0.15s, background 0.15s;
+    }
+    .history-card-edit:hover { color: #4338ca; background: #eef2ff; }
+
+    /* ── Restore confirmation modal ── */
+    .restore-confirm-modal {
+      background: #fff; border-radius: 18px; padding: 26px 24px 22px; width: 380px;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.22);
+    }
+    .restore-confirm-title { font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 6px; }
+    .restore-confirm-body  { font-size: 13px; color: #4b5563; line-height: 1.55; margin-bottom: 20px; }
+    .restore-confirm-body strong { color: #111827; }
+    .restore-confirm-options { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+    .restore-option {
+      border: 2px solid #e5e7eb; border-radius: 12px; padding: 12px 14px;
+      cursor: pointer; transition: border-color 0.15s, background 0.15s;
+      display: flex; align-items: center; gap: 12px; user-select: none;
+    }
+    .restore-option:hover { border-color: #a5b4fc; background: #f9fafb; }
+    .restore-option.selected { border-color: #6366f1; background: #eef2ff; }
+    .restore-option .nsprint-radio { flex-shrink: 0; }
+    .restore-option-body { display: flex; flex-direction: column; gap: 2px; }
+    .restore-option-title { font-size: 13px; font-weight: 700; color: #111827; }
+    .restore-option-desc  { font-size: 11px; color: #6b7280; }
+    .restore-confirm-footer { display: flex; gap: 8px; }
+    .btn-restore-go {
+      flex: 1; background: #6366f1; color: #fff; border: none; border-radius: 10px;
+      padding: 11px; font-size: 14px; font-weight: 700; cursor: pointer;
+      transition: filter 0.15s, opacity 0.15s; opacity: 0.4; pointer-events: none;
+    }
+    .btn-restore-go.ready { opacity: 1; pointer-events: auto; }
+    .btn-restore-go.ready:hover { filter: brightness(0.9); }
+    .btn-restore-cancel {
+      background: #f9fafb; color: #6b7280; border: none; border-radius: 10px;
+      padding: 11px 18px; font-size: 14px; font-weight: 600; cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-restore-cancel:hover { background: #f3f4f6; }
+    .archive-view-body { flex: 1; overflow-y: auto; padding: 20px 24px; }
+    .archive-section-title {
+      font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;
+      color: #9ca3af; margin-bottom: 8px; margin-top: 16px;
+    }
+    .archive-section-title:first-child { margin-top: 0; }
+    .archive-res-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+    .archive-res-chip {
+      font-size: 12px; font-weight: 600; border-radius: 20px;
+      padding: 4px 10px; display: flex; align-items: center; gap: 6px;
+    }
+    .archive-track-row {
+      border: 1.5px solid #e5e7eb; border-radius: 10px;
+      padding: 10px 13px; margin-bottom: 6px;
+    }
+    .archive-track-name { font-size: 13px; font-weight: 700; color: #111827; margin-bottom: 6px; }
+    .archive-alloc-list { display: flex; flex-wrap: wrap; gap: 5px; }
+    .archive-alloc-chip {
+      font-size: 11px; font-weight: 600; border-radius: 20px;
+      padding: 3px 9px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <span class="header-title">Capacity Planner</span>
+  <span class="header-sub">Drag resources onto tracks to allocate</span>
+  <button class="btn-header" id="btn-history">⏱ History</button>
+  <button class="btn-header" id="btn-new-sprint">＋ New Sprint</button>
+  <button class="btn-header" id="btn-import">⬆ Import CSV</button>
+  <button class="btn-header" id="btn-export">⬇ Export CSV</button>
+  <input type="file" id="csv-file-input" accept=".csv,text/csv" style="display:none">
+</header>
+
+<div class="warn-banner hidden" id="warn-banner">
+  <span>⚠</span><span id="warn-text"></span>
+</div>
+
+<div class="main">
+  <div class="lhs" id="lhs">
+    <div class="lhs-resizer" id="lhs-resizer"></div>
+    <div class="lhs-title">Resources</div>
+    <div class="resources-scroll">
+
+      <div class="res-section-hdr eng" id="res-hdr-eng"><span class="hdr-icon">⚙</span> Engineering<span class="hdr-toggle" id="res-toggle-eng">▼</span></div>
+      <div class="res-section-body" id="res-body-eng">
+        <div class="add-row">
+          <input type="text" id="res-input-eng" class="eng" placeholder="Engineer name…" maxlength="24" autocomplete="off">
+          <button class="btn-add-res eng" id="btn-add-res-eng">+</button>
+        </div>
+        <div class="resource-list" id="eng-resource-list"></div>
+      </div>
+
+      <div class="res-section-divider"></div>
+
+      <div class="res-section-hdr qa" id="res-hdr-qa"><span class="hdr-icon">◈</span> QA<span class="hdr-toggle" id="res-toggle-qa">▼</span></div>
+      <div class="res-section-body" id="res-body-qa">
+        <div class="add-row">
+          <input type="text" id="res-input-qa" class="qa" placeholder="QA name…" maxlength="24" autocomplete="off">
+          <button class="btn-add-res qa" id="btn-add-res-qa">+</button>
+        </div>
+        <div class="resource-list" id="qa-resource-list"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="rhs" id="rhs">
+    <div class="sprint-header">
+      <div class="sprint-name-wrap">
+        <input class="sprint-name-input" id="sprint-name-input" placeholder="Sprint name…" maxlength="60" autocomplete="off">
+        <div class="sprint-dates">
+          <span class="sprint-date-label">From</span>
+          <input class="sprint-date-input" id="sprint-start-input" type="date">
+          <span class="sprint-date-sep">→</span>
+          <input class="sprint-date-input" id="sprint-end-input" type="date">
+        </div>
+      </div>
+    </div>
+    <div class="group-controls" id="group-controls">
+      <button class="btn-group-ctrl" id="btn-open-all">▼ Open All</button>
+      <button class="btn-group-ctrl" id="btn-collapse-all">▶ Collapse All</button>
+    </div>
+    <div id="tracks-area"></div>
+    <div class="add-row-buttons">
+      <button class="btn-add-track-row" id="btn-add-track">＋ Add Track</button>
+      <button class="btn-add-track-row btn-add-group" id="btn-add-group">◫ Add Group</button>
+    </div>
+  </div>
+</div>
+
+<!-- New Sprint modal -->
+<div class="modal-overlay hidden" id="nsprint-overlay">
+  <div class="nsprint-modal">
+    <div class="nsprint-title">Start a New Sprint</div>
+    <div class="nsprint-sub">Give the new sprint a name, then choose how to handle the current plan.</div>
+    <div class="nsprint-name-row">
+      <label>New sprint name</label>
+      <input class="nsprint-name-input" id="nsprint-name-input" placeholder="e.g. Sprint 13" maxlength="60" autocomplete="off">
+    </div>
+    <div class="nsprint-options">
+      <div class="nsprint-option" id="nsprint-opt-arch" data-value="arch">
+        <div class="nsprint-radio"><div class="nsprint-radio-dot"></div></div>
+        <span class="nsprint-option-icon">📦</span>
+        <div class="nsprint-option-body">
+          <div class="nsprint-option-title">Duplicate + Archive current</div>
+          <div class="nsprint-option-desc">Save current sprint to History, then start a fresh copy</div>
+        </div>
+      </div>
+      <div class="nsprint-option" id="nsprint-opt-dup" data-value="dup">
+        <div class="nsprint-radio"><div class="nsprint-radio-dot"></div></div>
+        <span class="nsprint-option-icon">⧉</span>
+        <div class="nsprint-option-body">
+          <div class="nsprint-option-title">Duplicate only</div>
+          <div class="nsprint-option-desc">Copy resources &amp; tracks, keep current plan as-is</div>
+        </div>
+      </div>
+    </div>
+    <div class="nsprint-footer">
+      <button class="btn-nsprint-cancel" id="btn-nsprint-cancel">Cancel</button>
+      <button class="btn-nsprint-create" id="btn-nsprint-create">Create Sprint</button>
+    </div>
+  </div>
+</div>
+
+<!-- Sprint close confirmation -->
+<div class="modal-overlay hidden" id="close-confirm-overlay">
+  <div class="close-confirm-modal">
+    <div class="close-confirm-title">Close sprint early?</div>
+    <div class="close-confirm-body" id="close-confirm-body"></div>
+    <div class="close-confirm-actions">
+      <button class="btn-close-confirm-no"  id="btn-close-confirm-no">No, go back</button>
+      <button class="btn-close-confirm-yes" id="btn-close-confirm-yes">Yes, create sprint</button>
+    </div>
+  </div>
+</div>
+
+<!-- History drawer -->
+<div class="history-drawer" id="history-drawer">
+  <div class="history-drawer-hdr">
+    <span class="history-drawer-title">Sprint History</span>
+    <button class="btn-close-history" id="btn-close-history">✕</button>
+  </div>
+  <div class="history-list" id="history-list"></div>
+</div>
+
+<!-- Restore confirmation modal -->
+<div class="modal-overlay hidden" id="restore-confirm-overlay">
+  <div class="restore-confirm-modal">
+    <div class="restore-confirm-title">Restore sprint to editor</div>
+    <div class="restore-confirm-body" id="restore-confirm-body"></div>
+    <div class="restore-confirm-options">
+      <div class="restore-option" data-value="arch">
+        <div class="nsprint-radio"><div class="nsprint-radio-dot"></div></div>
+        <div class="restore-option-body">
+          <div class="restore-option-title">Archive current, then restore</div>
+          <div class="restore-option-desc">Save your active plan to History before switching</div>
+        </div>
+      </div>
+      <div class="restore-option" data-value="replace">
+        <div class="nsprint-radio"><div class="nsprint-radio-dot"></div></div>
+        <div class="restore-option-body">
+          <div class="restore-option-title">Replace current plan</div>
+          <div class="restore-option-desc">Discard the active plan and open this sprint for editing</div>
+        </div>
+      </div>
+    </div>
+    <div class="restore-confirm-footer">
+      <button class="btn-restore-cancel" id="btn-restore-cancel">Cancel</button>
+      <button class="btn-restore-go" id="btn-restore-go">Open for Editing</button>
+    </div>
+  </div>
+</div>
+
+<!-- Archive view overlay -->
+<div class="archive-overlay hidden" id="archive-overlay">
+  <div class="archive-view">
+    <div class="archive-view-hdr">
+      <div>
+        <div class="archive-view-title" id="archive-view-title"></div>
+        <div class="archive-view-dates" id="archive-view-dates"></div>
+        <div class="archive-view-archived" id="archive-view-archived"></div>
+      </div>
+      <div class="archive-view-hdr-actions">
+        <button class="btn-edit-archive" id="btn-edit-archive">✎ Edit sprint</button>
+        <button class="btn-close-archive" id="btn-close-archive">✕</button>
+      </div>
+    </div>
+    <div class="archive-view-body" id="archive-view-body"></div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="modal-overlay">
+  <div class="modal">
+    <div class="modal-title" id="modal-title">Allocate to Track</div>
+    <div class="modal-sub"   id="modal-sub">Enter percentage</div>
+    <div class="modal-input-row">
+      <input type="number" class="modal-pct-input" id="modal-pct-input"
+             min="1" max="100" placeholder="0" autocomplete="off">
+      <span class="modal-pct-sign">%</span>
+    </div>
+    <div class="modal-warn" id="modal-warn"></div>
+    <div class="modal-actions">
+      <button class="btn-cancel-modal"  id="btn-modal-cancel">Cancel</button>
+      <button class="btn-confirm-modal" id="btn-modal-confirm">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ── Palette ────────────────────────────────────────────────────────────────
+  const PALETTE = [
+    { solid:'#6366f1', light:'#eef2ff', border:'#a5b4fc', text:'#3730a3' },
+    { solid:'#0ea5e9', light:'#e0f2fe', border:'#7dd3fc', text:'#0369a1' },
+    { solid:'#10b981', light:'#d1fae5', border:'#6ee7b7', text:'#065f46' },
+    { solid:'#f59e0b', light:'#fef3c7', border:'#fcd34d', text:'#92400e' },
+    { solid:'#ef4444', light:'#fee2e2', border:'#fca5a5', text:'#991b1b' },
+    { solid:'#ec4899', light:'#fce7f3', border:'#f9a8d4', text:'#9d174d' },
+    { solid:'#8b5cf6', light:'#f5f3ff', border:'#c4b5fd', text:'#5b21b6' },
+    { solid:'#14b8a6', light:'#ccfbf1', border:'#5eead4', text:'#134e4a' },
+    { solid:'#f97316', light:'#ffedd5', border:'#fdba74', text:'#7c2d12' },
+    { solid:'#06b6d4', light:'#cffafe', border:'#67e8f9', text:'#155e75' },
+  ];
+
+  // ── Storage ────────────────────────────────────────────────────────────────
+  const STORAGE_KEY = 'capacity-planner-v2';
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        resources, tracks, allocations, groups,
+        nextResId, nextTrackId, nextGroupId, colorCounter, lhsWidth,
+        engCollapsed, qaCollapsed,
+        planName, planStartDate, planEndDate, archivedPlans, nextArchiveId
+      }));
+    } catch(e) {}
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      resources    = d.resources    || [];
+      tracks       = d.tracks       || [];
+      allocations  = d.allocations  || [];
+      nextResId    = d.nextResId    || 1;
+      nextTrackId  = d.nextTrackId  || 1;
+      colorCounter = d.colorCounter || 0;
+      groups       = d.groups       || [];
+      nextGroupId  = d.nextGroupId  || 1;
+      resources.forEach(r => { if (!r.type) r.type = 'eng'; });
+      tracks.forEach(t => { if (t.groupId === undefined) t.groupId = null; });
+      if (d.lhsWidth) lhsWidth = d.lhsWidth;
+      if (d.engCollapsed !== undefined) engCollapsed = d.engCollapsed;
+      if (d.qaCollapsed  !== undefined) qaCollapsed  = d.qaCollapsed;
+      if (d.planName      !== undefined) planName      = d.planName;
+      if (d.planStartDate !== undefined) planStartDate = d.planStartDate;
+      if (d.planEndDate   !== undefined) planEndDate   = d.planEndDate;
+      archivedPlans = d.archivedPlans || [];
+      nextArchiveId = d.nextArchiveId || 1;
+    } catch(e) {}
+  }
+
+  // ── State ──────────────────────────────────────────────────────────────────
+  let resources    = [];
+  let tracks       = [];
+  let allocations  = [];
+  let groups       = [];
+  let nextResId    = 1;
+  let nextTrackId  = 1;
+  let nextGroupId  = 1;
+  let colorCounter = 0;
+  let lhsWidth     = 220;
+  let engCollapsed = false;
+  let qaCollapsed  = false;
+  let planName      = '';
+  let planStartDate = '';
+  let planEndDate   = '';
+  let archivedPlans = [];
+  let nextArchiveId = 1;
+
+  let dragResId    = null;
+  let dragTrackId  = null;
+  let autoScrollId = null;
+  let autoScrollY  = 0;
+  let pendingDrop  = null; // { resourceId, trackId, isEdit }
+
+  // ── DOM refs ───────────────────────────────────────────────────────────────
+  const engListEl     = document.getElementById('eng-resource-list');
+  const qaListEl      = document.getElementById('qa-resource-list');
+  const tracksAreaEl  = document.getElementById('tracks-area');
+  const warnBanner    = document.getElementById('warn-banner');
+  const warnText      = document.getElementById('warn-text');
+  const modalOverlay  = document.getElementById('modal-overlay');
+  const modalPctInput = document.getElementById('modal-pct-input');
+  const modalTitle    = document.getElementById('modal-title');
+  const modalSub      = document.getElementById('modal-sub');
+  const modalWarn     = document.getElementById('modal-warn');
+  const confirmBtn    = document.getElementById('btn-modal-confirm');
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+  function round2(v) { return Math.round(v * 100) / 100; }
+
+  function totalFor(rid) {
+    return round2(allocations
+      .filter(a => a.resourceId === rid)
+      .reduce((s, a) => s + (parseFloat(a.percentage) || 0), 0));
+  }
+
+  function laneTotal(tid, type) {
+    return round2(allocations
+      .filter(a => {
+        if (a.trackId !== tid) return false;
+        const r = resources.find(x => x.id === a.resourceId);
+        return r && r.type === type;
+      })
+      .reduce((s, a) => s + (parseFloat(a.percentage) || 0), 0));
+  }
+
+  function allocFor(rid, tid) {
+    return allocations.find(a => a.resourceId === rid && a.trackId === tid);
+  }
+  function colorOf(r) { return PALETTE[r.colorIdx % PALETTE.length]; }
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+                    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+  function render() {
+    renderWarning();
+    renderResources();
+    renderTracks();
+    saveState();
+  }
+
+  function renderWarning() {
+    const over = resources.filter(r => totalFor(r.id) > 100);
+    if (!over.length) { warnBanner.classList.add('hidden'); return; }
+    warnBanner.classList.remove('hidden');
+    warnText.innerHTML = 'Over-allocated: '
+      + over.map(r => `<strong>${esc(r.name)}</strong> (${totalFor(r.id)}%)`).join(', ')
+      + '. Click a bar segment to edit.';
+  }
+
+  function renderResources() {
+    [engListEl, qaListEl].forEach(el => el.innerHTML = '');
+
+    resources.forEach(r => {
+      const c      = colorOf(r);
+      const used   = totalFor(r.id);
+      const isFull = used >= 100;
+      const listEl = r.type === 'eng' ? engListEl : qaListEl;
+
+      const card = document.createElement('div');
+      card.className = isFull ? 'resource-card rc-full' : 'resource-card';
+      card.draggable  = !isFull;
+      card.dataset.rid = r.id;
+      card.style.background  = c.light;
+      card.style.borderColor = c.border;
+
+      // Track label pills — tracks this resource is assigned to
+      const assignedTracks = tracks.filter(t => allocFor(r.id, t.id));
+      const trackTagsHTML = assignedTracks.length
+        ? `<div class="rc-tracks-row">${assignedTracks
+            .map(t => `<span class="rc-track-tag">${esc(t.name || `T${t.id}`)}</span>`)
+            .join('')}</div>`
+        : '';
+
+      if (isFull) {
+        card.innerHTML = `
+          <div class="rc-main-row">
+            <span class="rc-dot" style="background:${c.solid};opacity:0.5"></span>
+            <span class="rc-name" style="opacity:0.6">${esc(r.name)}</span>
+            <span class="rc-total full">✓ 100%</span>
+            <button class="btn-rm-res" data-rid="${r.id}" title="Remove">✕</button>
+          </div>
+          ${trackTagsHTML}
+        `;
+      } else {
+        card.innerHTML = `
+          <div class="rc-main-row">
+            <span class="rc-dot" style="background:${c.solid}"></span>
+            <span class="rc-name">${esc(r.name)}</span>
+            ${used > 0 ? `<span class="rc-total" style="background:${c.solid}">${used}%</span>` : ''}
+            <button class="btn-rm-res" data-rid="${r.id}" title="Remove">✕</button>
+          </div>
+          ${trackTagsHTML}
+        `;
+        card.addEventListener('dragstart', e => {
+          dragResId = r.id;
+          setTimeout(() => card.classList.add('dragging'), 0);
+          e.dataTransfer.effectAllowed = 'copy';
+        });
+        card.addEventListener('dragend', () => {
+          dragResId = null;
+          card.classList.remove('dragging');
+        });
+      }
+
+      listEl.appendChild(card);
+    });
+
+    document.querySelectorAll('.btn-rm-res').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const rid = parseInt(btn.dataset.rid);
+        resources   = resources.filter(r => r.id !== rid);
+        allocations = allocations.filter(a => a.resourceId !== rid);
+        render();
+      });
+    });
+  }
+
+  // ── Build a single track row (used by renderTracks for both grouped & ungrouped) ──
+  function makeTrackRow(track) {
+    const engTotal = laneTotal(track.id, 'eng');
+    const qaTotal  = laneTotal(track.id, 'qa');
+
+    const wrap = document.createElement('div');
+    wrap.className = 'track-row-wrap';
+    const row = document.createElement('div');
+    row.className = 'track-row';
+
+    // ── Meta ──
+    const meta = document.createElement('div');
+    meta.className = 'track-meta';
+
+    // Drag grip
+    const grip = document.createElement('div');
+    grip.className = 'track-grip';
+    grip.title = 'Drag to move track';
+    grip.innerHTML = '⣿';
+    grip.addEventListener('mousedown', () => { wrap.draggable = true; });
+
+    const metaTop = document.createElement('div');
+    metaTop.className = 'track-meta-top';
+
+    const nameInput = document.createElement('textarea');
+    nameInput.className   = 'track-name-input';
+    nameInput.value       = track.name;
+    nameInput.placeholder = 'Track name';
+    nameInput.rows        = 1;
+    nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); nameInput.blur(); } });
+    nameInput.addEventListener('input', e => {
+      if (e.target.value.includes('\n')) e.target.value = e.target.value.replace(/\n/g, '');
+      track.name = e.target.value;
+      e.target.style.height = 'auto';
+      e.target.style.height = e.target.scrollHeight + 'px';
+      saveState();
+    });
+    nameInput.addEventListener('blur', () => render());
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn-del-track'; delBtn.title = 'Delete track'; delBtn.innerHTML = '✕';
+    delBtn.addEventListener('click', () => {
+      const hasAllocations = allocations.some(a => a.trackId === track.id);
+      const hasCustomName  = track.name.trim() !== `T${track.id}`;
+      if ((hasAllocations || hasCustomName) &&
+          !confirm(`Delete track "${track.name}"? All allocations in this track will be removed.`)) return;
+      tracks      = tracks.filter(t => t.id !== track.id);
+      allocations = allocations.filter(a => a.trackId !== track.id);
+      render();
+    });
+
+    metaTop.appendChild(grip);
+    metaTop.appendChild(nameInput);
+    meta.appendChild(metaTop);
+    meta.appendChild(makeCapRow('eng', engTotal));
+    meta.appendChild(makeCapRow('qa',  qaTotal));
+
+    // ── Lanes ──
+    const lanesWrap = document.createElement('div');
+    lanesWrap.className = 'track-lanes';
+    lanesWrap.appendChild(makeLane(track, 'eng'));
+    const divider = document.createElement('div');
+    divider.className = 'lane-divider';
+    lanesWrap.appendChild(divider);
+    lanesWrap.appendChild(makeLane(track, 'qa'));
+
+    row.appendChild(meta);
+    row.appendChild(lanesWrap);
+    wrap.appendChild(row);
+    wrap.appendChild(delBtn);
+
+    // ── Track drag (initiated via grip handle) ──
+    wrap.addEventListener('dragstart', e => {
+      if (!wrap.draggable) { e.preventDefault(); return; }
+      dragTrackId = track.id;
+      document.body.classList.add('track-dragging');
+      setTimeout(() => wrap.classList.add('dragging-track'), 0);
+      e.dataTransfer.effectAllowed = 'move';
+      e.stopPropagation();
+    });
+    wrap.addEventListener('dragend', () => {
+      dragTrackId = null;
+      wrap.draggable = false;
+      document.body.classList.remove('track-dragging');
+      wrap.classList.remove('dragging-track');
+      document.querySelectorAll('.track-drop-target').forEach(el => el.classList.remove('track-drop-target'));
+    });
+
+    // ── Track-on-track swap ──
+    wrap.addEventListener('dragover', e => {
+      if (!dragTrackId || dragTrackId === track.id) return;
+      e.preventDefault();
+      wrap.classList.add('track-drop-target');
+    });
+    wrap.addEventListener('dragleave', e => {
+      if (!wrap.contains(e.relatedTarget))
+        wrap.classList.remove('track-drop-target');
+    });
+    wrap.addEventListener('drop', e => {
+      wrap.classList.remove('track-drop-target');
+      if (!dragTrackId || dragTrackId === track.id) return;
+      e.preventDefault(); e.stopPropagation();
+      const dragIdx   = tracks.findIndex(t => t.id === dragTrackId);
+      const targetIdx = tracks.findIndex(t => t.id === track.id);
+      if (dragIdx === -1 || targetIdx === -1) return;
+      // Swap groupId so each track lands in the other's group
+      const tempGid = tracks[dragIdx].groupId;
+      tracks[dragIdx].groupId = tracks[targetIdx].groupId;
+      tracks[targetIdx].groupId = tempGid;
+      // Swap array positions (preserves relative order within each group)
+      [tracks[dragIdx], tracks[targetIdx]] = [tracks[targetIdx], tracks[dragIdx]];
+      render();
+    });
+
+    return { wrap, nameInput };
+  }
+
+  function renderTracks() {
+    tracksAreaEl.innerHTML = '';
+    const toResize = [];
+    // Show group controls only when groups exist
+    document.getElementById('group-controls').style.display = groups.length ? 'flex' : 'none';
+
+    // ── Groups ──
+    groups.forEach(group => {
+      const groupWrap  = document.createElement('div');
+      groupWrap.className = 'group-wrap';
+      const groupInner = document.createElement('div');
+      groupInner.className = 'group-inner';
+
+      // Header
+      const header = document.createElement('div');
+      header.className = 'group-header';
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.className = 'group-toggle-btn';
+      toggleBtn.innerHTML = group.collapsed ? '▶' : '▼';
+
+      const groupNameInput = document.createElement('input');
+      groupNameInput.className   = 'group-name-input';
+      groupNameInput.value       = group.name;
+      groupNameInput.placeholder = 'Group name';
+      groupNameInput.addEventListener('input', e => { group.name = e.target.value; saveState(); });
+      groupNameInput.addEventListener('blur', () => render());
+
+      header.appendChild(toggleBtn);
+      header.appendChild(groupNameInput);
+
+      // Children
+      const childrenEl = document.createElement('div');
+      childrenEl.className = 'group-children';
+      if (group.collapsed) {
+        childrenEl.classList.add('collapsed');
+        groupInner.classList.add('group-collapsed');
+      }
+
+      // Accordion toggle (no full re-render)
+      toggleBtn.addEventListener('click', () => {
+        group.collapsed = !group.collapsed;
+        childrenEl.classList.toggle('collapsed', group.collapsed);
+        groupInner.classList.toggle('group-collapsed', group.collapsed);
+        toggleBtn.innerHTML = group.collapsed ? '▶' : '▼';
+        saveState();
+      });
+
+      // Child tracks (always render — animWrap handles visibility)
+      const childTracks = tracks.filter(t => t.groupId === group.id);
+      if (childTracks.length) {
+        childTracks.forEach(track => {
+          const { wrap, nameInput } = makeTrackRow(track);
+          childrenEl.appendChild(wrap);
+          toResize.push(nameInput);
+        });
+      } else {
+        const hint = document.createElement('div');
+        hint.className = 'group-empty-hint';
+        hint.textContent = 'Drag tracks here';
+        childrenEl.appendChild(hint);
+      }
+
+      // Drop zone: add to this group (empty padding area; track-on-track swap handled in makeTrackRow)
+      function setGroupDragOver(on) {
+        childrenEl.classList.toggle('track-drag-over', on);
+        groupInner.classList.toggle('track-drag-over', on);
+      }
+      childrenEl.addEventListener('dragover', e => {
+        if (!dragTrackId) return;
+        if (e.target.closest('.track-row-wrap')) { setGroupDragOver(false); return; }
+        e.preventDefault();
+        setGroupDragOver(true);
+      });
+      childrenEl.addEventListener('dragleave', e => {
+        if (!childrenEl.contains(e.relatedTarget)) setGroupDragOver(false);
+      });
+      childrenEl.addEventListener('drop', e => {
+        setGroupDragOver(false);
+        if (!dragTrackId) return;
+        if (e.target.closest('.track-row-wrap')) return;
+        e.preventDefault(); e.stopPropagation();
+        const t = tracks.find(tr => tr.id === dragTrackId);
+        if (t) { t.groupId = group.id; render(); }
+      });
+
+      // Delete group button
+      const delGroupBtn = document.createElement('button');
+      delGroupBtn.className = 'btn-del-group';
+      delGroupBtn.title = 'Delete group';
+      delGroupBtn.innerHTML = '✕';
+      delGroupBtn.addEventListener('click', () => {
+        if (!confirm(`Delete group "${group.name}"? Tracks inside will become standalone.`)) return;
+        tracks.forEach(t => { if (t.groupId === group.id) t.groupId = null; });
+        groups = groups.filter(g => g.id !== group.id);
+        render();
+      });
+
+      groupInner.appendChild(header);
+      groupInner.appendChild(childrenEl);
+      groupWrap.appendChild(groupInner);
+      groupWrap.appendChild(delGroupBtn);
+      tracksAreaEl.appendChild(groupWrap);
+    });
+
+    // ── Ungrouped tracks ──
+    tracks.filter(t => !t.groupId).forEach(track => {
+      const { wrap, nameInput } = makeTrackRow(track);
+      tracksAreaEl.appendChild(wrap);
+      toResize.push(nameInput);
+    });
+
+    // ── Standalone drop zone (visible only while dragging a track) ──
+    const standaloneZone = document.createElement('div');
+    standaloneZone.className = 'standalone-drop-zone';
+    standaloneZone.textContent = '↑ Drop here to make standalone';
+    standaloneZone.addEventListener('dragover', e => {
+      if (!dragTrackId) return;
+      e.preventDefault();
+      standaloneZone.classList.add('track-drag-over');
+    });
+    standaloneZone.addEventListener('dragleave', e => {
+      if (!standaloneZone.contains(e.relatedTarget))
+        standaloneZone.classList.remove('track-drag-over');
+    });
+    standaloneZone.addEventListener('drop', e => {
+      e.preventDefault();
+      standaloneZone.classList.remove('track-drag-over');
+      if (!dragTrackId) return;
+      const t = tracks.find(tr => tr.id === dragTrackId);
+      if (t) { t.groupId = null; render(); }
+    });
+    tracksAreaEl.appendChild(standaloneZone);
+
+    // Batch textarea resize: one write pass → one forced reflow → one write pass
+    toResize.forEach(input => { input.style.height = 'auto'; });
+    const heights = toResize.map(input => input.scrollHeight);
+    toResize.forEach((input, i) => { input.style.height = heights[i] + 'px'; });
+  }
+
+  function makeCapRow(type, total) {
+    const isOver = total > 100, isFull = total === 100;
+    const labelColor = isOver ? '#f87171' : isFull ? '#6ee7b7' : (type === 'eng' ? '#818cf8' : '#34d399');
+    const row = document.createElement('div');
+    row.className = 'track-cap-row';
+    row.innerHTML = `
+      <span class="cap-type-tag ${type}">${type.toUpperCase()}</span>
+      <span class="track-cap-label" style="color:${labelColor}">${total}%</span>
+    `;
+    return row;
+  }
+
+  function makeLane(track, laneType) {
+    const lane = document.createElement('div');
+    lane.className = 'track-lane';
+
+    const laneAllocs = allocations.filter(a => {
+      if (a.trackId !== track.id) return false;
+      const r = resources.find(x => x.id === a.resourceId);
+      return r && r.type === laneType;
+    });
+
+    if (!laneAllocs.length) {
+      lane.classList.add('lane-empty');
+      const hint = document.createElement('span');
+      hint.className   = 'empty-hint';
+      hint.textContent = laneType === 'eng' ? 'Drop an engineer here' : 'Drop a QA here';
+      lane.appendChild(hint);
+    } else {
+      laneAllocs.forEach(alloc => {
+        const res = resources.find(r => r.id === alloc.resourceId);
+        if (!res) return;
+        const c = colorOf(res);
+
+        const row = document.createElement('div');
+        row.className = 'lane-res-row';
+        row.title = `${res.name}: ${alloc.percentage}% — click to edit`;
+
+        const dot = document.createElement('span');
+        dot.className = 'lane-res-dot';
+        dot.style.background = c.solid;
+
+        const name = document.createElement('span');
+        name.className = 'lane-res-name';
+        name.textContent = res.name;
+
+        const barWrap = document.createElement('div');
+        barWrap.className = 'lane-res-bar-wrap';
+        const barFill = document.createElement('div');
+        barFill.className = 'lane-res-bar-fill';
+        barFill.style.width = `${Math.min(alloc.percentage, 100)}%`;
+        barFill.style.background = c.solid;
+        barWrap.appendChild(barFill);
+
+        const pctLabel = document.createElement('span');
+        pctLabel.className = 'lane-res-pct';
+        pctLabel.textContent = `${alloc.percentage}%`;
+        pctLabel.style.color = c.solid;
+
+        const rmBtn = document.createElement('button');
+        rmBtn.className = 'lane-res-rm';
+        rmBtn.title = 'Remove';
+        rmBtn.innerHTML = '✕';
+        rmBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          allocations = allocations.filter(
+            a => !(a.resourceId === alloc.resourceId && a.trackId === alloc.trackId)
+          );
+          render();
+        });
+
+        row.appendChild(dot);
+        row.appendChild(name);
+        row.appendChild(barWrap);
+        row.appendChild(pctLabel);
+        row.appendChild(rmBtn);
+        row.addEventListener('click', () => openEditModal(res, track, alloc));
+
+        lane.appendChild(row);
+      });
+    }
+
+    // ── Drag handlers ──────────────────────────────────────────────────────
+    lane.addEventListener('dragover', e => {
+      if (dragTrackId) return;
+      if (!dragResId) return;
+      const res = resources.find(r => r.id === dragResId);
+      if (!res || res.type !== laneType) {
+        lane.classList.add('drag-reject'); return;
+      }
+      e.preventDefault();
+      lane.classList.remove('drag-reject');
+      lane.classList.add('drag-over');
+    });
+    lane.addEventListener('dragleave', e => {
+      if (!lane.contains(e.relatedTarget))
+        lane.classList.remove('drag-over', 'drag-reject');
+    });
+    lane.addEventListener('drop', e => {
+      e.preventDefault();
+      lane.classList.remove('drag-over', 'drag-reject');
+      if (!dragResId) return;
+      const res = resources.find(r => r.id === dragResId);
+      if (!res || res.type !== laneType) return;
+      if (allocFor(dragResId, track.id)) return;
+
+      const c         = colorOf(res);
+      const remaining = round2(100 - totalFor(dragResId));
+
+      pendingDrop = { resourceId: dragResId, trackId: track.id, isEdit: false };
+      modalTitle.textContent          = `Allocate "${res.name}" → ${track.name || 'Track'}`;
+      modalSub.innerHTML              = `Available capacity: <strong style="color:${c.solid}">${remaining}%</strong>`;
+      modalWarn.textContent           = '';
+      modalPctInput.value             = '';
+      modalPctInput.style.borderColor = c.solid;
+      modalPctInput.style.color       = c.solid;
+      confirmBtn.style.background     = c.solid;
+      modalOverlay.classList.remove('hidden');
+      setTimeout(() => modalPctInput.focus(), 50);
+    });
+
+    return lane;
+  }
+
+  // ── Open edit modal (click on bar segment) ─────────────────────────────────
+  function openEditModal(res, track, alloc) {
+    const c      = colorOf(res);
+    const oldVal = alloc.percentage;
+    // remaining capacity = unused + what this alloc currently occupies
+    const remaining = round2(100 - totalFor(res.id) + oldVal);
+
+    pendingDrop = { resourceId: res.id, trackId: track.id, isEdit: true };
+    modalTitle.textContent          = `Edit "${res.name}" in ${track.name || 'Track'}`;
+    modalSub.innerHTML              = `Max allocatable: <strong style="color:${c.solid}">${remaining}%</strong>`;
+    modalWarn.textContent           = '';
+    modalPctInput.value             = oldVal;
+    modalPctInput.style.borderColor = c.solid;
+    modalPctInput.style.color       = c.solid;
+    confirmBtn.style.background     = c.solid;
+    modalOverlay.classList.remove('hidden');
+    setTimeout(() => { modalPctInput.select(); modalPctInput.focus(); }, 50);
+  }
+
+  // ── Modal ──────────────────────────────────────────────────────────────────
+  confirmBtn.addEventListener('click', confirmModal);
+  document.getElementById('btn-modal-cancel').addEventListener('click', closeModal);
+  modalPctInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter')  confirmModal();
+    if (e.key === 'Escape') closeModal();
+  });
+  modalPctInput.addEventListener('input', () => { modalWarn.textContent = ''; });
+  modalOverlay.addEventListener('click', e => { if (e.target === modalOverlay) closeModal(); });
+
+  function confirmModal() {
+    if (!pendingDrop) return;
+    const raw = parseFloat(modalPctInput.value);
+    if (isNaN(raw) || raw <= 0) {
+      modalWarn.textContent = 'Please enter a value greater than 0.';
+      modalPctInput.focus(); return;
+    }
+    const val = round2(Math.min(raw, 100));
+
+    if (pendingDrop.isEdit) {
+      const alloc  = allocFor(pendingDrop.resourceId, pendingDrop.trackId);
+      const oldVal = alloc ? alloc.percentage : 0;
+      const remaining = round2(100 - totalFor(pendingDrop.resourceId) + oldVal);
+      if (val > remaining) {
+        modalWarn.textContent = `Max ${remaining}% available.`;
+        modalPctInput.focus(); return;
+      }
+      if (alloc) alloc.percentage = val;
+    } else {
+      const remaining = round2(100 - totalFor(pendingDrop.resourceId));
+      if (val > remaining) {
+        modalWarn.textContent = `Max ${remaining}% available — would exceed 100% total.`;
+        modalPctInput.focus(); return;
+      }
+      allocations.push({ resourceId: pendingDrop.resourceId, trackId: pendingDrop.trackId, percentage: val });
+    }
+    closeModal();
+    render();
+  }
+
+  function closeModal() {
+    modalOverlay.classList.add('hidden');
+    pendingDrop = null;
+  }
+
+  // ── Add resource ───────────────────────────────────────────────────────────
+  function addResource(type) {
+    const inputEl = document.getElementById(`res-input-${type}`);
+    const name = inputEl.value.trim();
+    if (!name) return;
+    const isDupe = resources.some(r => r.type === type && r.name.toLowerCase() === name.toLowerCase());
+    if (isDupe) {
+      inputEl.classList.remove('input-error');
+      inputEl.offsetWidth; // force reflow to restart animation
+      inputEl.classList.add('input-error');
+      inputEl.select();
+      return;
+    }
+    inputEl.classList.remove('input-error');
+    resources.push({ id: nextResId++, name, colorIdx: colorCounter++, type });
+    inputEl.value = ''; inputEl.focus();
+    render();
+  }
+
+  document.getElementById('btn-add-res-eng').addEventListener('click', () => addResource('eng'));
+  document.getElementById('btn-add-res-qa').addEventListener('click',  () => addResource('qa'));
+  document.getElementById('res-input-eng').addEventListener('keydown', e => { if (e.key === 'Enter') addResource('eng'); });
+  document.getElementById('res-input-qa').addEventListener('keydown',  e => { if (e.key === 'Enter') addResource('qa'); });
+  document.getElementById('res-input-eng').addEventListener('input', e => e.target.classList.remove('input-error'));
+  document.getElementById('res-input-qa').addEventListener('input',  e => e.target.classList.remove('input-error'));
+
+  // ── Add track ──────────────────────────────────────────────────────────────
+  document.getElementById('btn-add-track').addEventListener('click', () => {
+    tracks.push({ id: nextTrackId, name: `T${nextTrackId}`, groupId: null });
+    nextTrackId++;
+    render();
+    document.getElementById('rhs').scrollTop = 99999;
+  });
+
+  document.getElementById('btn-add-group').addEventListener('click', () => {
+    groups.push({ id: nextGroupId, name: `Group ${nextGroupId}`, collapsed: false });
+    nextGroupId++;
+    render();
+    document.getElementById('rhs').scrollTop = 99999;
+  });
+
+  document.getElementById('btn-open-all').addEventListener('click', () => {
+    groups.forEach(g => g.collapsed = false);
+    render();
+  });
+
+  document.getElementById('btn-collapse-all').addEventListener('click', () => {
+    groups.forEach(g => g.collapsed = true);
+    render();
+  });
+
+  function applyResSectionCollapse() {
+    [['eng', engCollapsed], ['qa', qaCollapsed]].forEach(([type, collapsed]) => {
+      const body   = document.getElementById(`res-body-${type}`);
+      const toggle = document.getElementById(`res-toggle-${type}`);
+      if (collapsed) {
+        body.style.overflow = 'hidden';
+        body.classList.add('collapsed');
+      } else {
+        body.classList.remove('collapsed');
+        // keep overflow hidden during expand animation, then clear it
+        body.style.overflow = 'hidden';
+        body.addEventListener('transitionend', () => {
+          if (!body.classList.contains('collapsed')) body.style.overflow = '';
+        }, { once: true });
+      }
+      toggle.style.transform = collapsed ? 'rotate(-90deg)' : '';
+    });
+  }
+
+  document.getElementById('res-hdr-eng').addEventListener('click', () => {
+    engCollapsed = !engCollapsed;
+    applyResSectionCollapse();
+    saveState();
+  });
+
+  document.getElementById('res-hdr-qa').addEventListener('click', () => {
+    qaCollapsed = !qaCollapsed;
+    applyResSectionCollapse();
+    saveState();
+  });
+
+  // On initial load: apply collapsed state without animation, then clear overflow so parent can scroll
+  [['eng', engCollapsed], ['qa', qaCollapsed]].forEach(([type, collapsed]) => {
+    const body = document.getElementById(`res-body-${type}`);
+    body.style.transition = 'none';
+    body.classList.toggle('collapsed', collapsed);
+    body.style.overflow = collapsed ? 'hidden' : '';
+    document.getElementById(`res-toggle-${type}`).style.transform = collapsed ? 'rotate(-90deg)' : '';
+    requestAnimationFrame(() => { body.style.transition = ''; });
+  });
+
+  // Reset track draggable if user clicks grip but doesn't drag
+  document.addEventListener('mouseup', () => {
+    if (dragTrackId === null)
+      document.querySelectorAll('.track-row-wrap[draggable="true"]')
+        .forEach(el => el.removeAttribute('draggable'));
+  });
+
+  // ── CSV Export ─────────────────────────────────────────────────────────────
+  document.getElementById('btn-export').addEventListener('click', () => {
+    if (!resources.length && !tracks.length) return;
+    const csvEsc = v => { const s = String(v); return /[,"\n]/.test(s) ? `"${s.replace(/"/g,'""')}"` : s; };
+
+    const headers = ['Resource', 'Type', 'Group', 'Track', 'Allocation %'];
+    const dataRows = [];
+
+    resources.forEach(r => {
+      tracks.forEach(t => {
+        const a = allocFor(r.id, t.id);
+        if (!a) return;
+        const grp = t.groupId != null ? groups.find(g => g.id === t.groupId) : null;
+        dataRows.push([
+          r.name,
+          r.type === 'eng' ? 'Engineering' : 'QA',
+          grp ? (grp.name || `Group ${grp.id}`) : '',
+          t.name || `Track ${t.id}`,
+          a.percentage
+        ]);
+      });
+    });
+
+    const csv = [headers, ...dataRows].map(row => row.map(csvEsc).join(',')).join('\r\n');
+    const a = Object.assign(document.createElement('a'), {
+      href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' })),
+      download: 'capacity-plan.csv'
+    });
+    a.click(); URL.revokeObjectURL(a.href);
+  });
+
+  // ── CSV Import ─────────────────────────────────────────────────────────────
+  document.getElementById('btn-import').addEventListener('click', () => {
+    document.getElementById('csv-file-input').click();
+  });
+  document.getElementById('csv-file-input').addEventListener('change', function() {
+    const file = this.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+      try { importCSV(e.target.result); }
+      catch(err) { alert('Could not parse CSV. Make sure it was exported from Capacity Planner.'); }
+      this.value = '';
+    };
+    reader.readAsText(file);
+  });
+
+  function parseCSVLine(line) {
+    const result = []; let cur = '', inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') { if (inQ && line[i+1] === '"') { cur += '"'; i++; } else inQ = !inQ; }
+      else if (ch === ',' && !inQ) { result.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    result.push(cur.trim()); return result;
+  }
+
+  function importCSV(text) {
+    const lines = text.trim().split(/\r?\n/).filter(l => l.trim());
+    if (lines.length < 2) { alert('CSV has no data rows.'); return; }
+    const headers    = parseCSVLine(lines[0]);
+    const hasTypeCol = headers[1] && headers[1].toLowerCase() === 'type';
+    const trackStart = hasTypeCol ? 2 : 1;
+    const lastIsTotal = headers[headers.length - 1].toLowerCase().includes('total');
+    const trackEnd   = lastIsTotal ? headers.length - 1 : headers.length;
+    const trackHdrs  = headers.slice(trackStart, trackEnd);
+    if (!trackHdrs.length) { alert('No track columns found in CSV.'); return; }
+    if ((resources.length || tracks.length || allocations.length)
+        && !confirm('Importing will replace your current plan. Continue?')) return;
+
+    const newTracks = trackHdrs.map((name, i) => ({ id: i + 1, name, groupId: null }));
+    const newResources = [], newAllocations = [];
+    let rid = 1, ci = 0;
+    for (let i = 1; i < lines.length; i++) {
+      const cells = parseCSVLine(lines[i]);
+      const resName = cells[0]; if (!resName) continue;
+      const typeRaw = hasTypeCol ? cells[1].toLowerCase() : 'engineering';
+      const type    = typeRaw.includes('qa') ? 'qa' : 'eng';
+      newResources.push({ id: rid, name: resName, colorIdx: ci++, type });
+      trackHdrs.forEach((_, ti) => {
+        const val = parseFloat(cells[ti + trackStart]);
+        if (!isNaN(val) && val > 0)
+          newAllocations.push({ resourceId: rid, trackId: ti + 1, percentage: val });
+      });
+      rid++;
+    }
+    resources = newResources; tracks = newTracks; allocations = newAllocations;
+    groups = []; nextGroupId = 1;
+    nextResId = rid; nextTrackId = newTracks.length + 1; colorCounter = ci;
+    render();
+  }
+
+  // ── Auto-scroll while dragging a track ────────────────────────────────────
+  (function() {
+    const rhsEl = document.getElementById('rhs');
+    const ZONE  = 90;   // px from edge that triggers scroll
+    const SPEED = 14;   // max px per frame
+
+    function scrollStep() {
+      if (!dragTrackId) { autoScrollId = null; return; }
+      const rect = rhsEl.getBoundingClientRect();
+      if (autoScrollY < rect.top + ZONE) {
+        const intensity = Math.max(0, 1 - (autoScrollY - rect.top) / ZONE);
+        rhsEl.scrollTop -= SPEED * intensity;
+      } else if (autoScrollY > rect.bottom - ZONE) {
+        const intensity = Math.max(0, 1 - (rect.bottom - autoScrollY) / ZONE);
+        rhsEl.scrollTop += SPEED * intensity;
+      }
+      autoScrollId = requestAnimationFrame(scrollStep);
+    }
+
+    document.addEventListener('dragover', e => {
+      if (!dragTrackId) return;
+      autoScrollY = e.clientY;
+      if (!autoScrollId) autoScrollId = requestAnimationFrame(scrollStep);
+    });
+
+    document.addEventListener('dragend', () => {
+      if (autoScrollId) { cancelAnimationFrame(autoScrollId); autoScrollId = null; }
+    });
+  })();
+
+  // ── LHS Resizer ────────────────────────────────────────────────────────────
+  (function() {
+    const lhsEl     = document.getElementById('lhs');
+    const resizerEl = document.getElementById('lhs-resizer');
+    let isResizing  = false;
+
+    resizerEl.addEventListener('mousedown', e => {
+      isResizing = true;
+      resizerEl.classList.add('resizing');
+      document.body.style.userSelect = 'none';
+      document.body.style.cursor = 'col-resize';
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', e => {
+      if (!isResizing) return;
+      const rect = lhsEl.getBoundingClientRect();
+      const w = Math.max(160, Math.min(420, e.clientX - rect.left));
+      lhsEl.style.width = `${w}px`;
+      lhsWidth = w;
+    });
+    document.addEventListener('mouseup', () => {
+      if (!isResizing) return;
+      isResizing = false;
+      resizerEl.classList.remove('resizing');
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      saveState();
+    });
+  })();
+
+  // ── Sprint header ──────────────────────────────────────────────────────────
+  function syncSprintHeader() {
+    document.getElementById('sprint-name-input').value  = planName;
+    document.getElementById('sprint-start-input').value = planStartDate;
+    document.getElementById('sprint-end-input').value   = planEndDate;
+  }
+
+  document.getElementById('sprint-name-input').addEventListener('input', e => {
+    planName = e.target.value; saveState();
+  });
+  document.getElementById('sprint-start-input').addEventListener('change', e => {
+    planStartDate = e.target.value; saveState();
+  });
+  document.getElementById('sprint-end-input').addEventListener('change', e => {
+    planEndDate = e.target.value; saveState();
+  });
+
+  // ── New Sprint ─────────────────────────────────────────────────────────────
+  function currentPlanSnapshot() {
+    return {
+      id: nextArchiveId++,
+      planName, planStartDate, planEndDate,
+      archivedAt: new Date().toISOString(),
+      resources:   JSON.parse(JSON.stringify(resources)),
+      tracks:      JSON.parse(JSON.stringify(tracks)),
+      allocations: JSON.parse(JSON.stringify(allocations)),
+      groups:      JSON.parse(JSON.stringify(groups)),
+      nextResId, nextTrackId, nextGroupId, colorCounter
+    };
+  }
+
+  function startNewSprint(newName, archive) {
+    if (archive) archivedPlans.unshift(currentPlanSnapshot());
+    resources   = JSON.parse(JSON.stringify(resources));
+    tracks      = JSON.parse(JSON.stringify(tracks));
+    allocations = [];
+    groups      = JSON.parse(JSON.stringify(groups));
+    planName      = newName;
+    planStartDate = '';
+    planEndDate   = '';
+    syncSprintHeader();
+    render();
+  }
+
+  let nsprintSelection = null; // 'arch' | 'dup'
+
+  function openNSprintModal() {
+    nsprintSelection = null;
+    document.getElementById('nsprint-name-input').value = '';
+    document.querySelectorAll('.nsprint-option').forEach(o => o.classList.remove('selected'));
+    document.getElementById('btn-nsprint-create').classList.remove('ready');
+    document.getElementById('nsprint-overlay').classList.remove('hidden');
+    document.getElementById('nsprint-name-input').focus();
+  }
+
+  function closeNSprintModal() {
+    document.getElementById('nsprint-overlay').classList.add('hidden');
+  }
+
+  document.getElementById('btn-new-sprint').addEventListener('click', openNSprintModal);
+  document.getElementById('btn-nsprint-cancel').addEventListener('click', closeNSprintModal);
+  document.getElementById('nsprint-overlay').addEventListener('click', e => {
+    if (e.target === document.getElementById('nsprint-overlay')) closeNSprintModal();
+  });
+
+  document.querySelectorAll('.nsprint-option').forEach(opt => {
+    opt.addEventListener('click', () => {
+      document.querySelectorAll('.nsprint-option').forEach(o => o.classList.remove('selected'));
+      opt.classList.add('selected');
+      nsprintSelection = opt.dataset.value;
+      document.getElementById('btn-nsprint-create').classList.add('ready');
+    });
+  });
+
+  document.getElementById('btn-nsprint-create').addEventListener('click', () => {
+    if (!nsprintSelection) return;
+    // If current sprint has a future end date, confirm before closing
+    const today = new Date(); today.setHours(0,0,0,0);
+    const endDate = planEndDate ? new Date(planEndDate) : null;
+    if (endDate && endDate > today) {
+      const fmt = endDate.toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' });
+      const sprintLabel = planName ? `"${planName}"` : 'the current sprint';
+      document.getElementById('close-confirm-body').innerHTML =
+        `${esc(sprintLabel)} is scheduled to run until <strong>${fmt}</strong>. You're closing it early — are you sure you want to continue?`;
+      document.getElementById('close-confirm-overlay').classList.remove('hidden');
+    } else {
+      closeNSprintModal();
+      startNewSprint(document.getElementById('nsprint-name-input').value.trim(), nsprintSelection === 'arch');
+    }
+  });
+
+  document.getElementById('btn-close-confirm-yes').addEventListener('click', () => {
+    document.getElementById('close-confirm-overlay').classList.add('hidden');
+    closeNSprintModal();
+    startNewSprint(document.getElementById('nsprint-name-input').value.trim(), nsprintSelection === 'arch');
+  });
+
+  document.getElementById('btn-close-confirm-no').addEventListener('click', () => {
+    document.getElementById('close-confirm-overlay').classList.add('hidden');
+    // nsprint modal stays open, user goes back to it
+  });
+
+  // ── History drawer ─────────────────────────────────────────────────────────
+  function formatDate(iso) {
+    if (!iso) return '';
+    const [y, m, d] = iso.split('-');
+    return `${d}/${m}/${y}`;
+  }
+
+  function renderHistoryList() {
+    const list = document.getElementById('history-list');
+    list.innerHTML = '';
+    if (!archivedPlans.length) {
+      list.innerHTML = '<div class="history-empty">No archived sprints yet.</div>';
+      return;
+    }
+    archivedPlans.forEach(plan => {
+      const card = document.createElement('div');
+      card.className = 'history-card';
+      const dates = (plan.planStartDate || plan.planEndDate)
+        ? `${formatDate(plan.planStartDate)} – ${formatDate(plan.planEndDate)}`
+        : 'No dates set';
+      const archived = new Date(plan.archivedAt).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' });
+      card.innerHTML = `
+        <div class="history-card-name">${esc(plan.planName || 'Untitled Sprint')}</div>
+        <div class="history-card-dates">${esc(dates)}</div>
+        <div class="history-card-meta">
+          <span>Archived ${esc(archived)}</span>
+          <div style="display:flex;gap:4px">
+            <button class="history-card-edit" title="Restore for editing">✎</button>
+            <button class="history-card-del"  title="Delete from history">🗑</button>
+          </div>
+        </div>`;
+      card.querySelector('.history-card-edit').addEventListener('click', e => {
+        e.stopPropagation();
+        openRestoreConfirm(plan);
+      });
+      card.querySelector('.history-card-del').addEventListener('click', e => {
+        e.stopPropagation();
+        if (confirm('Remove this sprint from history?')) {
+          archivedPlans = archivedPlans.filter(p => p.id !== plan.id);
+          saveState();
+          renderHistoryList();
+        }
+      });
+      card.addEventListener('click', () => openArchiveView(plan));
+      list.appendChild(card);
+    });
+  }
+
+  document.getElementById('btn-history').addEventListener('click', () => {
+    renderHistoryList();
+    document.getElementById('history-drawer').classList.add('open');
+  });
+  document.getElementById('btn-close-history').addEventListener('click', () => {
+    document.getElementById('history-drawer').classList.remove('open');
+  });
+
+  // ── Archive view ───────────────────────────────────────────────────────────
+  function openArchiveView(plan) {
+    document.getElementById('archive-view-title').textContent   = plan.planName || 'Untitled Sprint';
+    const dates = (plan.planStartDate || plan.planEndDate)
+      ? `${formatDate(plan.planStartDate)} – ${formatDate(plan.planEndDate)}`
+      : 'No dates set';
+    document.getElementById('archive-view-dates').textContent    = dates;
+    const archived = new Date(plan.archivedAt).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' });
+    document.getElementById('archive-view-archived').textContent = `Archived ${archived}`;
+
+    const body = document.getElementById('archive-view-body');
+    body.innerHTML = '';
+
+    // Resources section
+    ['eng', 'qa'].forEach(type => {
+      const res = plan.resources.filter(r => r.type === type);
+      if (!res.length) return;
+      const title = document.createElement('div');
+      title.className = 'archive-section-title';
+      title.textContent = type === 'eng' ? 'Engineering' : 'QA';
+      body.appendChild(title);
+      const chips = document.createElement('div');
+      chips.className = 'archive-res-list';
+      res.forEach(r => {
+        const c = PALETTE[r.colorIdx % PALETTE.length];
+        const chip = document.createElement('div');
+        chip.className = 'archive-res-chip';
+        chip.style.cssText = `background:${c.light};color:${c.text};border:1.5px solid ${c.border}`;
+        chip.innerHTML = `<span style="width:7px;height:7px;border-radius:50%;background:${c.solid};display:inline-block"></span>${esc(r.name)}`;
+        chips.appendChild(chip);
+      });
+      body.appendChild(chips);
+    });
+
+    // Tracks section
+    if (plan.tracks.length) {
+      const title = document.createElement('div');
+      title.className = 'archive-section-title';
+      title.textContent = 'Tracks & Allocations';
+      body.appendChild(title);
+      plan.tracks.forEach(track => {
+        const allocs = plan.allocations.filter(a => a.trackId === track.id);
+        const row = document.createElement('div');
+        row.className = 'archive-track-row';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'archive-track-name';
+        nameEl.textContent = track.name || `Track ${track.id}`;
+        row.appendChild(nameEl);
+        if (allocs.length) {
+          const chips = document.createElement('div');
+          chips.className = 'archive-alloc-list';
+          allocs.forEach(a => {
+            const r = plan.resources.find(r => r.id === a.resourceId);
+            if (!r) return;
+            const c = PALETTE[r.colorIdx % PALETTE.length];
+            const chip = document.createElement('div');
+            chip.className = 'archive-alloc-chip';
+            chip.style.cssText = `background:${c.light};color:${c.text};border:1.5px solid ${c.border}`;
+            chip.textContent = `${r.name} ${a.percentage}%`;
+            chips.appendChild(chip);
+          });
+          row.appendChild(chips);
+        } else {
+          const empty = document.createElement('span');
+          empty.style.cssText = 'font-size:11px;color:#9ca3af';
+          empty.textContent = 'No allocations';
+          row.appendChild(empty);
+        }
+        body.appendChild(row);
+      });
+    }
+
+    document.getElementById('archive-overlay')._viewingPlan = plan;
+    document.getElementById('archive-overlay').classList.remove('hidden');
+  }
+
+  document.getElementById('btn-close-archive').addEventListener('click', () => {
+    document.getElementById('archive-overlay').classList.add('hidden');
+  });
+  document.getElementById('archive-overlay').addEventListener('click', e => {
+    if (e.target === document.getElementById('archive-overlay'))
+      document.getElementById('archive-overlay').classList.add('hidden');
+  });
+
+  document.getElementById('btn-edit-archive').addEventListener('click', () => {
+    const plan = document.getElementById('archive-overlay')._viewingPlan;
+    if (plan) openRestoreConfirm(plan);
+  });
+
+  // ── Restore archived sprint ────────────────────────────────────────────────
+  let restoreTargetPlan = null;
+  let restoreSelection  = null;
+
+  function openRestoreConfirm(plan) {
+    restoreTargetPlan = plan;
+    restoreSelection  = null;
+    document.querySelectorAll('.restore-option').forEach(o => o.classList.remove('selected'));
+    document.getElementById('btn-restore-go').classList.remove('ready');
+    const label = plan.planName ? `<strong>${esc(plan.planName)}</strong>` : 'This sprint';
+    document.getElementById('restore-confirm-body').innerHTML =
+      `${label} will be loaded onto the edit board. What would you like to do with your current active plan?`;
+    document.getElementById('restore-confirm-overlay').classList.remove('hidden');
+  }
+
+  document.querySelectorAll('.restore-option').forEach(opt => {
+    opt.addEventListener('click', () => {
+      document.querySelectorAll('.restore-option').forEach(o => o.classList.remove('selected'));
+      opt.classList.add('selected');
+      restoreSelection = opt.dataset.value;
+      document.getElementById('btn-restore-go').classList.add('ready');
+    });
+  });
+
+  document.getElementById('btn-restore-cancel').addEventListener('click', () => {
+    document.getElementById('restore-confirm-overlay').classList.add('hidden');
+  });
+
+  document.getElementById('btn-restore-go').addEventListener('click', () => {
+    if (!restoreSelection || !restoreTargetPlan) return;
+    const plan = restoreTargetPlan;
+
+    // Optionally archive the current active plan first
+    if (restoreSelection === 'arch') archivedPlans.unshift(currentPlanSnapshot());
+
+    // Remove the restored plan from archives
+    archivedPlans = archivedPlans.filter(p => p.id !== plan.id);
+
+    // Load the archived plan as the active plan
+    resources    = JSON.parse(JSON.stringify(plan.resources));
+    tracks       = JSON.parse(JSON.stringify(plan.tracks));
+    allocations  = JSON.parse(JSON.stringify(plan.allocations));
+    groups       = JSON.parse(JSON.stringify(plan.groups || []));
+    nextResId    = plan.nextResId    || resources.length + 1;
+    nextTrackId  = plan.nextTrackId  || tracks.length + 1;
+    nextGroupId  = plan.nextGroupId  || groups.length + 1;
+    colorCounter = plan.colorCounter || 0;
+    planName      = plan.planName      || '';
+    planStartDate = plan.planStartDate || '';
+    planEndDate   = plan.planEndDate   || '';
+
+    // Close all overlays and drawer
+    document.getElementById('restore-confirm-overlay').classList.add('hidden');
+    document.getElementById('archive-overlay').classList.add('hidden');
+    document.getElementById('history-drawer').classList.remove('open');
+
+    syncSprintHeader();
+    render();
+  });
+
+  // ── Init ───────────────────────────────────────────────────────────────────
+  loadState();
+  if (!tracks.length) { tracks.push({ id: nextTrackId, name: `T${nextTrackId}`, groupId: null }); nextTrackId++; }
+  document.getElementById('lhs').style.width = `${lhsWidth}px`;
+  syncSprintHeader();
+  render();
+</script>
+</body>
+</html>
